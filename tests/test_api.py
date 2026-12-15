@@ -180,3 +180,19 @@ def test_retrieved_textbook_context_is_included_in_chat_request():
     assert "PDF page 42" in user_message
     assert "printed page 34" in user_message
     assert "abc123" in user_message
+
+
+def test_missing_pdf_and_vercel_chunk_store_do_not_crash(tmp_path, monkeypatch):
+    from backend.app import TextbookIndex
+    from backend.chunk_store import ChunkStore
+
+    missing_index = TextbookIndex(tmp_path / "missing.pdf")
+    assert missing_index.loaded is False
+    assert missing_index.error
+    assert len(missing_index.chapter_rows()) == 14
+    assert missing_index.search("quadratic") == []
+
+    monkeypatch.delenv("CHUNK_DB_PATH", raising=False)
+    monkeypatch.setenv("VERCEL", "1")
+    store = ChunkStore(tmp_path)
+    assert store.stats()["chunks"] == 0

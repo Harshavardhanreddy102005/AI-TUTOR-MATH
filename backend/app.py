@@ -639,11 +639,15 @@ class TextbookIndex:
         self.questions: dict[str, list[dict[str, Any]]] = {}
         self.chunks: list[dict[str, Any]] = []
         self.ocr_pages = 0
+        self.loaded = False
+        self.error: str | None = None
         self._load()
 
     def _load(self) -> None:
         if not self.path.exists():
-            raise FileNotFoundError(f"Textbook PDF not found: {self.path}")
+            self.loaded = False
+            self.error = f"Textbook PDF not found: {self.path}"
+            return
         doc = fitz.open(self.path)
         extracted_pages: list[str] | None = None
         # This edition contains a few legacy embedded fonts that PyMuPDF maps to
@@ -666,6 +670,8 @@ class TextbookIndex:
             })
         self._discover_structure()
         self._build_chunks()
+        self.loaded = True
+        self.error = None
 
     def _ocr_page(self, page: fitz.Page, current_text: str) -> str:
         """OCR only pages with no usable text layer; never silently invents text."""
@@ -971,9 +977,9 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False,
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     chat_client = active_chat_client()
-    return {
+    payload: dict[str, Any] = {
         "status": "ok",
-        "textbook_loaded": True,
+        "textbook_loaded": index.loaded,
         "pages_indexed": len(index.pages),
         "chunks_indexed": len(index.chunks),
         "ocr_pages": index.ocr_pages,
@@ -984,6 +990,9 @@ def health() -> dict[str, Any]:
         "vector_store": vector_store.status(),
         "persistent_chunks": chunk_store.stats()["chunks"],
     }
+    if index.error:
+        payload["textbook_error"] = index.error
+    return payload
 
 
 @app.get("/api/provider/status")
@@ -1179,6 +1188,8 @@ def source(source_id: str) -> dict[str, Any]:
 def textbook_file(textbook_id: str):
     if textbook_id != "ap-class-x-maths":
         raise HTTPException(404, "Textbook not found")
+    if not PDF_PATH.exists():
+        raise HTTPException(404, "Textbook PDF file is not available on the server")
     return FileResponse(PDF_PATH, media_type="application/pdf", filename=PDF_PATH.name)
 
 

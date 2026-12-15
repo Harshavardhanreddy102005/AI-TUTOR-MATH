@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -43,13 +44,22 @@ CHUNK_FIELDS = (
 
 class ChunkStore:
     def __init__(self, root: Path):
-        configured = os.getenv("CHUNK_DB_PATH", "data/ai_tutor_chunks.sqlite3").strip()
-        path = Path(configured)
-        if not path.is_absolute():
-            path = root / path
+        configured = os.getenv("CHUNK_DB_PATH", "").strip()
+        if not configured and os.getenv("VERCEL"):
+            path = Path(tempfile.gettempdir()) / "ai_tutor_chunks.sqlite3"
+        else:
+            path = Path(configured or "data/ai_tutor_chunks.sqlite3")
+            if not path.is_absolute():
+                path = root / path
         self.path = path.resolve()
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._initialize()
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._initialize()
+        except (OSError, sqlite3.OperationalError):
+            # Serverless runtimes such as Vercel mount the app directory read-only.
+            self.path = (Path(tempfile.gettempdir()) / "ai_tutor_chunks.sqlite3").resolve()
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=30)
